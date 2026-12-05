@@ -184,7 +184,7 @@ Heirloom.ItemIds = ""
 #     Default:     1 (Enabled)
 #                  0 (Disabled)
 #
-Heirloom.Announce.Enable = 1
+Heirloom.Announce.Enable = 0
 
 #
 # Heirloom.Debug.Enable
