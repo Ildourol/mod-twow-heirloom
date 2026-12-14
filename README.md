@@ -18,3 +18,9 @@ World SQL installs the items and merchant data. Characters SQL creates the colle
 ## VMaNGOS Compatibility
 
 - Uses `std::unique_ptr<QueryResult>`, `nlohmann/json.hpp`, `Item::IsBag()` before `static_cast<Bag*>`, a local `SendSingleItemQuery` helper (`HandleItemQuerySingleOpcode`), and per-player active curator GUID tracking in `HeirloomCuratorScript.cpp`.
+
+## Database Setup (VMaNGOS)
+
+`Database.AutoUpdate.Enabled = 1` in `mangosd.conf` does **not** auto-import this module's SQL files automatically from `Server\bin` unless `Heirloom.Database.SqlPath` points to the world SQL directory. Manually import:
+- `data/sql/character/*.sql` into your `characters` database
+- `data/sql/world/*.sql` into your `mangos` (world) database

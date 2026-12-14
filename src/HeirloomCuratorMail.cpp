@@ -24,13 +24,13 @@ namespace
     bool CountMailedVouchers(uint32 guid, HeirloomVoucherCounts& counts)
     {
         std::unique_ptr<QueryResult> result = CharacterDatabase.PQuery(
-            "SELECT COALESCE(SUM(CASE WHEN i.itemEntry = %u THEN i.count ELSE 0 END),0), "
-            "COALESCE(SUM(CASE WHEN i.itemEntry = %u THEN i.count ELSE 0 END),0), "
-            "COALESCE(SUM(CASE WHEN i.itemEntry = %u THEN i.count ELSE 0 END),0) "
+            "SELECT COALESCE(SUM(CASE WHEN i.item_id = %u THEN i.count ELSE 0 END),0), "
+            "COALESCE(SUM(CASE WHEN i.item_id = %u THEN i.count ELSE 0 END),0), "
+            "COALESCE(SUM(CASE WHEN i.item_id = %u THEN i.count ELSE 0 END),0) "
             "FROM mail_items m JOIN mail letter ON letter.id = m.mail_id "
             "JOIN item_instance i ON i.guid = m.item_guid "
-            "WHERE m.receiver = %u AND letter.receiver = %u AND letter.expire_time > UNIX_TIMESTAMP() "
-            "AND i.itemEntry IN (%u, %u, %u)",
+            "WHERE m.receiver_guid = %u AND letter.receiver_guid = %u AND letter.expire_time > UNIX_TIMESTAMP() "
+            "AND i.item_id IN (%u, %u, %u)",
             HEIRLOOM_ARMOR_VOUCHER, HEIRLOOM_WEAPON_VOUCHER, HEIRLOOM_ACCESSORY_VOUCHER, guid, guid,
             HEIRLOOM_ARMOR_VOUCHER, HEIRLOOM_WEAPON_VOUCHER, HEIRLOOM_ACCESSORY_VOUCHER);
         if (!result)
