@@ -14,3 +14,7 @@ Earn armor, weapon, and accessory choices through leveling, then redeem them at 
 Look for voucher mail as your character reaches the configured award levels. The merchants use the built-in token merchant UI in Turtle WoW client `1.18.1.7979`. By default, each character earns their own allowance.
 
 World SQL installs the items and merchant data. Characters SQL creates the collection storage. If the module’s enabled fallback importer installs missing World data at startup, restart once to load it.
+
+## VMaNGOS Compatibility
+
+- Uses `std::unique_ptr<QueryResult>`, `nlohmann/json.hpp`, `Item::IsBag()` before `static_cast<Bag*>`, a local `SendSingleItemQuery` helper (`HandleItemQuerySingleOpcode`), and per-player active curator GUID tracking in `HeirloomCuratorScript.cpp`.

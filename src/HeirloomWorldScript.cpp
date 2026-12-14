@@ -220,22 +220,18 @@ namespace
               << "WHERE n.ID = " << HEIRLOOM_MERCHANT_TEXT
               << " AND b.male_text = 'CUSTOM_MERCHANT_TRIGGER' AND b.female_text = 'CUSTOM_MERCHANT_TRIGGER')";
 
-        QueryResult* result = WorldDatabase.Query(query.str().c_str());
-        bool ready = result != nullptr;
-        delete result;
-        return ready;
+        std::unique_ptr<QueryResult> result = WorldDatabase.Query(query.str().c_str());
+        return result != nullptr;
     }
 
     bool HasCharacterSchema()
     {
-        QueryResult* result = CharacterDatabase.Query(
+        std::unique_ptr<QueryResult> result = CharacterDatabase.Query(
             "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
             "AND TABLE_NAME = 'mod_heirloom_account_collection' "
             "AND COLUMN_NAME IN ('account_id', 'family', 'pool', 'milestone', 'earner_guid', "
             "'unlock_slot', 'shared_slot', 'unlock_cost')");
-        bool ready = result && result->Fetch()[0].GetUInt32() == 8;
-        delete result;
-        return ready;
+        return result && result->Fetch()[0].GetUInt32() == 8;
     }
 
     bool AreWorldPrototypesLoaded()

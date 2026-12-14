@@ -20,13 +20,12 @@
 #include "Objects/Player.h"
 #include "Opcodes.h"
 #include "ScriptObjects.h"
+#include "Server/Packets/Item.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
-#include "rapidjson/document.h"
-#include "rapidjson/stringbuffer.h"
-#include "rapidjson/writer.h"
+#include "nlohmann/json.hpp"
 
 #include <algorithm>
 #include <array>
@@ -34,6 +33,7 @@
 #include <iterator>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -42,6 +42,18 @@ namespace
     constexpr char MerchantRequest[] = "TW_Merchant\t";
     constexpr size_t ItemsPerBatch = 8;
     constexpr size_t ItemsPerPage = 10;
+
+    std::mutex ActiveCuratorMutex;
+    std::unordered_map<ObjectGuid, ObjectGuid> ActiveCuratorByPlayer;
+
+    void SendSingleItemQuery(uint32 entry, WorldSession* session)
+    {
+        if (!session)
+            return;
+        WorldPackets::Item::QueryItem query;
+        query.itemEntry = entry;
+        session->HandleItemQuerySingleOpcode(query);
+    }
 
     bool IsWeaponShop(uint32 entry)
     {
@@ -82,7 +94,7 @@ namespace
         uint32 guid = player->GetObjectGuid().GetCounter();
 
         // The sentinel row distinguishes an empty collection from a failed read.
-        QueryResult* result = CharacterDatabase.PQuery(
+        std::unique_ptr<QueryResult> result = CharacterDatabase.PQuery(
             "SELECT 0, 0, 0, 0, 0, 0 UNION ALL "
             "SELECT family, milestone, earner_guid, unlock_slot, COALESCE(shared_slot, 0), unlock_cost "
             "FROM mod_heirloom_account_collection WHERE account_id = %u AND pool = %u",
@@ -114,7 +126,6 @@ namespace
                 usage.sharedSlots.push_back(fields[4].GetUInt32());
         } while (result->NextRow());
 
-        delete result;
         return true;
     }
 
@@ -192,14 +203,12 @@ namespace
     {
         // The native panel reserves two footer fields for PvP currency. Item
         // costs use the native alternate-currency icons on each offer.
-        rapidjson::StringBuffer buffer;
-        rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
-        writer.StartObject();
-        writer.Key("command"); writer.String(command);
-        writer.Key("totalHonor"); writer.Uint(player->GetHonorMgr().GetSpendableHonor());
-        writer.Key("totalArena"); writer.Uint(player->GetHonorMgr().GetConquestPoints());
-        writer.EndObject();
-        player->SendAddonMessage(MerchantPrefix, buffer.GetString());
+        nlohmann::json payload = {
+            { "command", command },
+            { "totalHonor", player->GetHonorMgr().GetSpendableHonor() },
+            { "totalArena", player->GetHonorMgr().GetConquestPoints() }
+        };
+        player->SendAddonMessage(MerchantPrefix, payload.dump().c_str());
     }
 
     struct Offer
@@ -218,7 +227,7 @@ namespace
         // Match the native merchant's cache pacing for the remaining pages.
         size_t firstPage = std::min(ItemsPerPage, offers.size());
         for (size_t i = 0; i < firstPage; ++i)
-            sWorld.SendUpdateSingleItem(offers[i].entry, player->GetSession());
+            SendSingleItemQuery(offers[i].entry, player->GetSession());
 
         uint32 delay = 100;
         for (size_t begin = firstPage; begin < offers.size(); begin += ItemsPerPage, delay += 50)
@@ -232,7 +241,7 @@ namespace
                 if (!player->IsInWorld() || !player->GetSession())
                     return;
                 for (uint32 entry : entries)
-                    sWorld.SendUpdateSingleItem(entry, player->GetSession());
+                    SendSingleItemQuery(entry, player->GetSession());
             }, delay);
         }
     }
@@ -249,7 +258,7 @@ namespace
         bool usesMail = UsesVouchers();
         uint32 held = (requireVoucher && usesMail) ? player->GetItemCount(voucher) : 0;
         if (requireVoucher && usesMail && player->GetSession() && !player->GetSession()->IsHeadless())
-            sWorld.SendUpdateSingleItem(voucher, player->GetSession());
+            SendSingleItemQuery(voucher, player->GetSession());
 
         HeirloomCatalog::VisitPoolFamilies(pool, [&](uint32 family)
         {
@@ -285,37 +294,35 @@ namespace
         PrimeOfferCache(player, offers);
         for (size_t begin = 0; begin < offers.size(); begin += ItemsPerBatch)
         {
-            rapidjson::StringBuffer buffer;
-            rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
-            writer.StartObject();
-            writer.Key("command"); writer.String("itemBatch");
-            writer.Key("items"); writer.StartArray();
+            nlohmann::json items = nlohmann::json::array();
             size_t end = std::min(begin + ItemsPerBatch, offers.size());
             for (size_t i = begin; i < end; ++i)
             {
                 Offer const& offer = offers[i];
-                writer.StartObject();
-                writer.Key("id"); writer.Uint(offer.family);
-                writer.Key("item_id"); writer.Uint(offer.entry);
-                writer.Key("cost"); writer.Uint(0);
-                writer.Key("count"); writer.Uint(1);
-                writer.Key("ext_cost"); writer.StartArray();
+                nlohmann::json extCost = nlohmann::json::array();
                 if (offer.price)
                 {
-                    writer.StartObject();
-                    writer.Key("type"); writer.Uint(1);
-                    writer.Key("value"); writer.Uint(offer.price);
-                    writer.Key("amount"); writer.Uint(offer.priceCount);
-                    writer.EndObject();
+                    extCost.push_back({
+                        { "type", 1u },
+                        { "value", offer.price },
+                        { "amount", offer.priceCount }
+                    });
                 }
-                writer.EndArray();
-                writer.Key("ext_cost_count"); writer.Uint(offer.price ? 1 : 0);
-                writer.Key("can_use"); writer.Bool(offer.canUse);
-                writer.EndObject();
+                items.push_back({
+                    { "id", offer.family },
+                    { "item_id", offer.entry },
+                    { "cost", 0u },
+                    { "count", 1u },
+                    { "ext_cost", std::move(extCost) },
+                    { "ext_cost_count", offer.price ? 1u : 0u },
+                    { "can_use", offer.canUse }
+                });
             }
-            writer.EndArray();
-            writer.EndObject();
-            player->SendAddonMessage(MerchantPrefix, buffer.GetString());
+            nlohmann::json batch = {
+                { "command", "itemBatch" },
+                { "items", std::move(items) }
+            };
+            player->SendAddonMessage(MerchantPrefix, batch.dump().c_str());
         }
         SendCurrency(player, "show");
     }
@@ -450,7 +457,7 @@ namespace
         }
 
         if (session && !session->IsHeadless())
-            sWorld.SendUpdateSingleItem(offer->ItemId, session);
+            SendSingleItemQuery(offer->ItemId, session);
         Item* item = player->StoreNewItem(destination, offer->ItemId, true);
         if (!item)
         {
@@ -506,6 +513,11 @@ namespace
                 }
                 player->PlayerTalkClass->SendGossipMenu(HEIRLOOM_MERCHANT_TEXT, creature->GetObjectGuid());
                 return true;
+            }
+
+            {
+                std::lock_guard<std::mutex> lock(ActiveCuratorMutex);
+                ActiveCuratorByPlayer[player->GetObjectGuid()] = creature->GetObjectGuid();
             }
 
             OpenMerchant(player, creature);
@@ -661,28 +673,35 @@ namespace
             if (payload.compare(0, prefixLength, MerchantRequest) != 0)
                 return true;
 
-            Creature* creature = player->GetNPCIfCanInteractWith(session->GetCurrentGossipGUID(), UNIT_NPC_FLAG_GOSSIP);
+            ObjectGuid curatorGuid;
+            {
+                std::lock_guard<std::mutex> lock(ActiveCuratorMutex);
+                auto it = ActiveCuratorByPlayer.find(player->GetObjectGuid());
+                if (it != ActiveCuratorByPlayer.end())
+                    curatorGuid = it->second;
+            }
+
+            Creature* creature = curatorGuid ? player->GetNPCIfCanInteractWith(curatorGuid, UNIT_NPC_FLAG_GOSSIP) : nullptr;
             if (!creature || !IsCurator(creature->GetEntry()))
                 return true;
             if (!CanShop(player) || !player->IsAlive() || !IsFactionCurator(player, creature->GetEntry()))
                 return false;
 
-            rapidjson::Document message;
-            message.Parse(payload.c_str() + prefixLength);
-            if (message.HasParseError() || !message.IsObject() || !message.HasMember("command") ||
-                !message["command"].IsString())
+            nlohmann::json message = nlohmann::json::parse(payload.c_str() + prefixLength, nullptr, false);
+            if (message.is_discarded() || !message.is_object() || !message.contains("command") ||
+                !message["command"].is_string())
                 return false;
 
-            char const* command = message["command"].GetString();
+            std::string const command = message["command"].get<std::string>();
             bool weapons = IsWeaponShop(creature->GetEntry());
-            if (std::strcmp(command, "show") == 0)
+            if (command == "show")
             {
                 HeirloomCuratorMail::Notify(player);
                 SendStock(player, weapons);
             }
-            else if (std::strcmp(command, "buy") == 0 && message.HasMember("idx") && message["idx"].IsUint())
-                Buy(player, weapons, message["idx"].GetUint());
-            else if (std::strcmp(command, "update") == 0)
+            else if (command == "buy" && message.contains("idx") && message["idx"].is_number_unsigned())
+                Buy(player, weapons, message["idx"].get<uint32>());
+            else if (command == "update")
                 SendCurrency(player, "update");
 
             return false;

@@ -23,7 +23,7 @@ namespace
 
     bool CountMailedVouchers(uint32 guid, HeirloomVoucherCounts& counts)
     {
-        QueryResult* result = CharacterDatabase.PQuery(
+        std::unique_ptr<QueryResult> result = CharacterDatabase.PQuery(
             "SELECT COALESCE(SUM(CASE WHEN i.itemEntry = %u THEN i.count ELSE 0 END),0), "
             "COALESCE(SUM(CASE WHEN i.itemEntry = %u THEN i.count ELSE 0 END),0), "
             "COALESCE(SUM(CASE WHEN i.itemEntry = %u THEN i.count ELSE 0 END),0) "
@@ -38,7 +38,6 @@ namespace
 
         for (size_t i = 0; i < counts.size(); ++i)
             counts[i] = result->Fetch()[i].GetUInt32();
-        delete result;
         return true;
     }
 
@@ -107,7 +106,7 @@ namespace
             subject = horde ? "Keepsakes of the Horde" : "Treasures of the Royal Vault";
         uint32 sender = weapons ? (horde ? 2000224 : 2000221) : (horde ? OrgrimmarCurator : StormwindCurator);
         uint32 entry = HeirloomVoucher(pool);
-        std::unique_ptr<Item> token(Item::CreateItem(entry, count, player));
+        std::unique_ptr<Item> token(Item::CreateItem(entry, count, player->GetObjectGuid()));
         if (!token || !CharacterDatabase.BeginTransaction())
             return;
 
@@ -123,7 +122,7 @@ namespace
             return;
 
         draft.AddItem(token.release());
-        draft.SendMailTo(MailReceiver(player), MailSender(MAIL_CREATURE, sender), MAIL_CHECK_MASK_HAS_BODY, 0, 0, true);
+        draft.SendMailTo(MailReceiver(player), MailSender(MAIL_CREATURE, sender), MAIL_CHECK_MASK_HAS_BODY, 0, 0);
     }
 }
 

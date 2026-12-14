@@ -12,6 +12,7 @@
 #include "ObjectMgr.h"
 #include "World.h"
 #include "WorldSession.h"
+#include "Server/Packets/Item.h"
 #include "Chat/Chat.h"
 #include "Log.h"
 
@@ -20,6 +21,13 @@
 
 namespace
 {
+    void SendSingleItemQuery(WorldSession* session, uint32 entry)
+    {
+        WorldPackets::Item::QueryItem query;
+        query.itemEntry = entry;
+        session->HandleItemQuerySingleOpcode(query);
+    }
+
     template<class Visitor>
     bool VisitOwnedItems(Player* player, Visitor visit)
     {
@@ -40,7 +48,7 @@ namespace
             for (uint8 bagSlot = first; bagSlot < end; ++bagSlot)
             {
                 Item* container = player->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot);
-                Bag* bag = container ? container->ToBag() : nullptr;
+                Bag* bag = (container && container->IsBag()) ? static_cast<Bag*>(container) : nullptr;
                 if (!bag)
                     continue;
                 for (uint8 slot = 0; slot < bag->GetBagSize(); ++slot)
@@ -135,7 +143,7 @@ HeirloomScanSummary HeirloomMgr::AdaptAllPlayerHeirlooms(Player* player, bool re
         if (!next || item->IsInTrade() || item == enchantTarget || (equipped && !player->IsAlive()))
         {
             if (refreshTooltips && sendTooltips)
-                sWorld.SendUpdateSingleItem(entry, session);
+                SendSingleItemQuery(session, entry);
             return false;
         }
 
@@ -150,7 +158,7 @@ HeirloomScanSummary HeirloomMgr::AdaptAllPlayerHeirlooms(Player* player, bool re
             return false;
         }
         if (sendTooltips)
-            sWorld.SendUpdateSingleItem(target, session);
+            SendSingleItemQuery(session, target);
         item->ApplyModFlag(ITEM_FIELD_FLAGS, ITEM_DYNFLAG_BOA, true);
         uint32 previousMax = item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
         uint32 previousDurability = std::min(item->GetUInt32Value(ITEM_FIELD_DURABILITY), previousMax);
@@ -206,7 +214,7 @@ void HeirloomMgr::EnsureHeirloomDurability(Player* player, Item* item, uint8 slo
         }
         else
         {
-            player->UpdateItemDurability(item, maxDur);
+            item->SetUInt32Value(ITEM_FIELD_DURABILITY, maxDur);
             item->SetState(ITEM_CHANGED, player);
         }
     }
