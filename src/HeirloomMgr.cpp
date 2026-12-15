@@ -9,6 +9,7 @@
 #include "Objects/Player.h"
 #include "Objects/Item.h"
 #include "Objects/Bag.h"
+#include "Objects/TradeData.h"
 #include "ObjectMgr.h"
 #include "World.h"
 #include "WorldSession.h"
