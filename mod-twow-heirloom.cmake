@@ -16,5 +16,16 @@ if(TORTOISE_MODULE_CMAKE_PHASE STREQUAL "DISCOVERY")
   # TW_ADD_SCRIPT_LOADER(mod_twow_heirloom "legacy_loader.h")
 endif()
 
+if(TORTOISE_MODULE_CMAKE_PHASE STREQUAL "POST_TARGETS")
+  if(TORTOISE_CURRENT_MODULE_LINKAGE STREQUAL "dynamic")
+    GetModuleProjectName("${TORTOISE_CURRENT_MODULE}" _MOD_TWOW_HEIRLOOM_TARGET)
+  else()
+    set(_MOD_TWOW_HEIRLOOM_TARGET modules)
+  endif()
+  if(TARGET "${_MOD_TWOW_HEIRLOOM_TARGET}")
+    target_compile_features("${_MOD_TWOW_HEIRLOOM_TARGET}" PRIVATE cxx_std_17)
+  endif()
+endif()
+
 # NOTE: Compilation is handled exclusively by the operator/user.
 # Any optional test targets or standalone builds should be OFF by default.
