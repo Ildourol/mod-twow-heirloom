@@ -24,3 +24,7 @@ World SQL installs the items and merchant data. Characters SQL creates the colle
 `Database.AutoUpdate.Enabled = 1` in `mangosd.conf` does **not** auto-import this module's SQL files automatically from `Server\bin` unless `Heirloom.Database.SqlPath` points to the world SQL directory. Manually import:
 - `data/sql/character/*.sql` into your `characters` database
 - `data/sql/world/*.sql` into your `mangos` (world) database
+
+## License
+
+This module is licensed under the **GNU General Public License v2 or later (`GPL-2.0-or-later`)**, matching `Ildourol/core`. See [LICENSE](LICENSE) for the full text.
